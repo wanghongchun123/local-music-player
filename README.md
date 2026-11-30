@@ -2,7 +2,13 @@
 
 一个专为「按文件夹听本地音乐」设计的离线安卓音乐播放器。原生 Kotlin 开发，纯本地运行，无网络依赖。
 
-**当前版本：v1.08**（versionCode 108）。版本谱系：v1.0 → v1.05 → v1.06 → v1.07 → v1.08，版本号随实际改动递增（本次改动沿用 v1.08，未再递增）。
+**当前版本：v1.09**（versionCode 109）。版本谱系：v1.0 → v1.05 → v1.06 → v1.07 → v1.08 → v1.09，版本号随实际改动递增。
+
+> **双版本说明（2026-11-30 起）**：每个版本出两个 APK，功能代码完全一致，唯一差别是启动时的睡眠行为：
+> - **睡眠20分钟版**（`本地音乐播放器_v1.09_睡眠20分钟版.apk`）：打开即自动启动 20 分钟睡眠倒计时
+> - **睡眠不设置版**（`本地音乐播放器_v1.09.apk`）：睡眠默认关，需手动点选
+>
+> 两版由 Gradle productFlavors（sleep20 / nosleep）从同一套源码编译，避免维护两份代码。
 
 ## 一、核心功能
 
@@ -16,7 +22,7 @@
 - 目录顺序播放、单曲播放，支持进度条拖动
 - `MediaPlayer + FileDescriptor` 播放方式，绕开 SAF content Uri 兼容问题，切歌稳定
 - **前台服务**常驻播放，锁屏不断播，通知栏可控制
-- **睡眠定时关机**：关闭 / 10 / 15 / 20 / 30 / 45 / 60 分钟可选
+- **睡眠定时关机**：关闭 / 10 / 15 / 20 / 30 / 45 / 60 分钟可选；睡眠20分钟版打开即自动设 20 分钟，睡眠不设置版默认不启动
 - **自动暂停 / 自动续播**：打开抖音、快手、微信等其他 App 时自动暂停本播放器，退出后立即自动续播（无障碍服务主动检测前台 App 实现）
 - **亮屏自动续播**：睡眠停止后手机亮屏/解锁自动恢复播放，并按设定时长自动重启睡眠倒计时（顶部「亮屏」开关控制）
 
@@ -60,14 +66,19 @@ export JAVA_HOME="C:/Users/Administrator/dev/java/jdk-17.0.14+7"
 export ANDROID_HOME="C:/Users/Administrator/dev/android"
 export ANDROID_SDK_ROOT="C:/Users/Administrator/dev/android"
 
-# 编译
-gradle assembleDebug
+# 编译（一次出两个版本）
+gradle assembleSleep20Debug assembleNosleepDebug
 
-# 安装
-adb install -r app/build/outputs/apk/debug/本地音乐播放器_v1.08.apk
+# 安装（按需选一个）
+adb install -r app/build/outputs/apk/sleep20/debug/本地音乐播放器_v1.09_睡眠20分钟版.apk
+adb install -r app/build/outputs/apk/nosleep/debug/本地音乐播放器_v1.09.apk
 ```
 
-产物：`app/build/outputs/apk/debug/本地音乐播放器_v1.08.apk`（文件名随版本号自动变化，当前 v1.08）。历史版本 APK 见 `成品apk/`。
+产物：
+- `app/build/outputs/apk/sleep20/debug/本地音乐播放器_v1.09_睡眠20分钟版.apk`
+- `app/build/outputs/apk/nosleep/debug/本地音乐播放器_v1.09.apk`
+
+历史版本 APK 见 `成品apk/`。
 
 ## 五、版本记录
 
@@ -77,9 +88,13 @@ adb install -r app/build/outputs/apk/debug/本地音乐播放器_v1.08.apk
 | v1.05 | 105 | 2026-11-07 | 睡眠倒计时默认 20 分钟 | `成品apk/本地音乐播放器_v1.05.apk` |
 | v1.06 | 106 | 2026-11-07 | 在 1.05 基础上调整 | `成品apk/本地音乐播放器_v1.06.apk` |
 | v1.07 | 107 | 2026-11-27 | 自动暂停/自动续播（无障碍检测前台 App）；区间删除彻底删除修复（同步清 MediaStore 索引）；缓存分隔符转义 | `成品apk/本地音乐播放器_v1.07.apk` |
-| v1.08 | 108 | 2026-11-27 | 主界面显示版本号和作者（作者：鸿），随后把「关于」信息移入「目录管理」弹窗的「关于」项里；本次改动沿用 v1.08，未再递增版本号 | `成品apk/本地音乐播放器_v1.08.apk` |
+| v1.08 | 108 | 2026-11-27 | 主界面显示版本号和作者（作者：鸿），随后把「关于」信息移入「目录管理」弹窗的「关于」项里 | `成品apk/本地音乐播放器_v1.08.apk` |
+| v1.09 | 109 | 2026-11-30 | 彻底删除修复：改用媒体库 Files 表按 _id 删除，可删其他 App（阿里云盘）持有的 660 文件，删除失败的保留列表并提示 | `成品apk/本地音乐播放器_v1.09.apk` |
+| v1.09 双版本 | 109 | 2026-11-30 | 用 productFlavors 出两个 APK：sleep20（启动自动睡眠20分钟）/ nosleep（睡眠默认关），功能代码完全一致 | 睡眠20分钟版 + 睡眠不设置版 |
 
 v1.05 / v1.06 已于 2026-11-27 重打包补上内部版本号，签名与 v1.07 完全一致（同一 debug keystore，v1+v2 签名）；各版本均已真机安装验证，内部版本号与文件名一致。
+
+双版本两版均 versionCode 109 / versionName 1.09，已真机验证：睡眠20分钟版冷启动显示「睡眠 19:30」，睡眠不设置版显示「睡眠」。
 
 ## 云端文档
 

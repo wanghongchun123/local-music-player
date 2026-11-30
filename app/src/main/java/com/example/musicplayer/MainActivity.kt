@@ -180,6 +180,11 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(this, PlaybackService::class.java)
             bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
         }
+
+        // 睡眠20分钟版：启动时自动启动 20 分钟睡眠倒计时（nosleep 版常量为0，不启动）
+        if (BuildConfig.AUTO_SLEEP_MINUTES > 0) {
+            startTimer(BuildConfig.AUTO_SLEEP_MINUTES * 60L * 1000L)
+        }
     }
 
     /** 检查「无障碍服务」权限，未授权则弹窗引导去系统设置开启 */

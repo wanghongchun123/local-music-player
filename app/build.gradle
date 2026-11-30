@@ -19,6 +19,21 @@ android {
         buildConfig = true
     }
 
+    // 双版本：同一套代码，唯一差别是启动时是否自动启动20分钟睡眠倒计时
+    //  sleep20  -> 睡眠20分钟版（打开即自动睡眠20分钟）
+    //  nosleep  -> 睡眠不设置版（睡眠默认关，手动点选）
+    flavorDimensions "sleepMode"
+    productFlavors {
+        sleep20 {
+            dimension "sleepMode"
+            buildConfigField "int", "AUTO_SLEEP_MINUTES", "20"
+        }
+        nosleep {
+            dimension "sleepMode"
+            buildConfigField "int", "AUTO_SLEEP_MINUTES", "0"
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
@@ -28,7 +43,9 @@ android {
 
     applicationVariants.all { variant ->
         variant.outputs.all { output ->
-            output.outputFileName = "本地音乐播放器_v${variant.versionName}.apk"
+            def flavor = variant.productFlavors[0].name
+            def suffix = flavor == "sleep20" ? "_睡眠20分钟版" : ""
+            output.outputFileName = "本地音乐播放器_v${variant.versionName}${suffix}.apk"
         }
     }
 
