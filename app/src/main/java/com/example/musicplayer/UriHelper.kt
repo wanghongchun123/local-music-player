@@ -68,22 +68,36 @@ object UriHelper {
     /**
      * 彻底删除一首歌：物理文件 + 系统媒体库索引一起删。
      *
-     * 只调 File.delete() 的话，Android 11+ 的文件管理器（走 MediaStore）里文件仍在，
-     * 变成"幽灵文件"。所以有本地路径时，额外按 DATA 列删掉 MediaStore 记录并触发媒体扫描。
+     * 有本地路径时按三条通道依次尝试，任一成功即返回 true：
+     *  1) File.delete() —— 自己创建的文件最快；
+     *  2) SAF ExternalStorageProvider —— 由系统以 media_rw 身份删，能删掉
+     *     其他 App（如阿里云盘）持有、权限 660 的文件，这是国产 ROM 上的关键兜底；
+     *  3) MediaStore 按 DATA 路径删 —— 文件若被媒体库收录也能触发物理删除。
+     * 有 SAF content uri 时直接走 DocumentsContract。
      *
-     * @return true 表示物理文件删除成功
+     * @return true 表示物理文件确实已不存在
      */
     fun deleteAudioFile(context: Context, song: Song): Boolean {
         val path = song.path
         var physicalOk = false
 
-        if (path != null) {
-            // 有本地绝对路径（自建浏览界面添加）：直接删物理文件
+        if (!path.isNullOrBlank()) {
+            // 通道 1：直接删
             physicalOk = try {
                 File(path).delete()
             } catch (_: Exception) {
                 false
             }
+            // 通道 2：SAF 系统提供者删除（关键兜底）
+            if (!physicalOk) {
+                physicalOk = deleteViaSaf(context, path)
+            }
+            // 通道 3：媒体库按路径删除
+            if (!physicalOk) {
+                physicalOk = deleteViaMediaStore(context, path)
+            }
+            // 以"文件是否真的没了"为最终判据，避免假成功
+            physicalOk = physicalOk || !File(path).exists()
             // 同步清理 MediaStore 索引，避免文件管理器显示幽灵文件
             if (physicalOk) {
                 removeFromMediaStore(context, path)
@@ -96,18 +110,88 @@ object UriHelper {
         return physicalOk
     }
 
-    /** 按文件路径删除 MediaStore 中的音频记录，并触发媒体扫描刷新 */
-    private fun removeFromMediaStore(context: Context, path: String) {
-        try {
-            val volumeUri = MediaStore.Audio.Media.getContentUriForPath(path)
-                ?: MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            context.contentResolver.delete(
-                volumeUri,
-                "${MediaStore.MediaColumns.DATA}=?",
-                arrayOf(path)
+    /**
+     * 通过系统的 ExternalStorageProvider 删除公共存储上的文件。
+     * provider 以 media_rw 身份执行，能绕过 App uid 对其他 App 文件的权限限制。
+     */
+    private fun deleteViaSaf(context: Context, path: String): Boolean {
+        return try {
+            val relative = when {
+                path.startsWith("/storage/emulated/0/") ->
+                    path.removePrefix("/storage/emulated/0/")
+                path.startsWith("/sdcard/") ->
+                    path.removePrefix("/sdcard/")
+                else -> return false // 非内部公共存储，交给其他通道
+            }
+            if (relative.isBlank()) return false
+            val docId = "primary:$relative"
+            val uri = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", docId
             )
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+            !File(path).exists()
         } catch (_: Exception) {
-            // MediaStore 删除失败不影响物理文件已删除的结果
+            false
+        }
+    }
+
+    /**
+     * 通过媒体库删除文件（能删掉其他 App 持有的文件）。
+     *
+     * 关键：必须用 Files 表（content://media/external/file），不能用 Audio 表——
+     * 阿里云盘等 App 下载的 m4a 只登记在 Files 表，Audio 表里查不到。
+     * 系统 media provider 以 media_rw 身份删除记录时会连带删掉物理文件，
+     * 绕开本 App uid 没有 media_rw 组的限制。
+     * 步骤：先按 DATA 路径查 _id，再按 _id 删除。
+     */
+    private fun deleteViaMediaStore(context: Context, path: String): Boolean {
+        return try {
+            val filesUri = MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val cursor = context.contentResolver.query(
+                filesUri,
+                projection,
+                "${MediaStore.MediaColumns.DATA}=?",
+                arrayOf(path),
+                null
+            )
+            var deleted = false
+            cursor?.use {
+                while (it.moveToNext()) {
+                    val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                    val itemUri = android.content.ContentUris.withAppendedId(filesUri, id)
+                    try {
+                        context.contentResolver.delete(itemUri, null, null)
+                    } catch (_: Exception) {
+                    }
+                    if (!File(path).exists()) {
+                        deleted = true
+                        break
+                    }
+                }
+            }
+            deleted
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 按文件路径删除 MediaStore 中残留的记录（Files 表 + Audio 表都清），并触发媒体扫描刷新 */
+    private fun removeFromMediaStore(context: Context, path: String) {
+        for (uri in listOf(
+            MediaStore.Files.getContentUri("external"),
+            MediaStore.Audio.Media.getContentUriForPath(path)
+                ?: MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        )) {
+            try {
+                context.contentResolver.delete(
+                    uri,
+                    "${MediaStore.MediaColumns.DATA}=?",
+                    arrayOf(path)
+                )
+            } catch (_: Exception) {
+                // 单个表删除失败不影响整体
+            }
         }
         try {
             MediaScannerConnection.scanFile(context, arrayOf(path), null, null)

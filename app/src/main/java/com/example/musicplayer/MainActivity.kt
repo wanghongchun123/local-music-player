@@ -934,15 +934,26 @@ class MainActivity : AppCompatActivity() {
         val toDelete = songs.subList(start, end + 1).toList()
         var deletedCount = 0
         var failCount = 0
+        // 真正从列表移除的歌曲：彻底删除模式下只移除删成功的，失败的保留，避免"提示删了但文件还在"
+        val removeSet: Set<Song>
         if (deleteSource) {
-            // 彻底删除本地源文件：物理文件 + MediaStore 索引一起删，避免文件管理器残留幽灵文件
+            // 彻底删除本地源文件：多通道兜底（File / SAF / MediaStore）
+            val deletedSongs = mutableListOf<Song>()
             for (song in toDelete) {
                 val ok = UriHelper.deleteAudioFile(this, song)
-                if (ok) deletedCount++ else failCount++
+                if (ok) {
+                    deletedCount++
+                    deletedSongs.add(song)
+                } else {
+                    failCount++
+                }
             }
+            removeSet = deletedSongs.toSet()
+        } else {
+            removeSet = toDelete.toSet()
         }
-        // 从列表移除（无论是否彻底删除源文件，都从列表移除）
-        val remaining = songs.filterIndexed { i, _ -> i !in start..end }
+        // 仅移除真正处理成功的歌曲；删除失败的保留在列表中
+        val remaining = songs.filterNot { it in removeSet }
         songs = remaining
         updateSongList()
         playbackService?.setPlaylist(songs)
@@ -958,7 +969,7 @@ class MainActivity : AppCompatActivity() {
         resetRangeDelete()
         val msg = if (deleteSource) {
             if (failCount > 0) {
-                "已彻底删除 $deletedCount 个文件，$failCount 个删除失败"
+                "已彻底删除 $deletedCount 个文件，$failCount 个删除失败（失败的已保留在列表里）"
             } else {
                 "已彻底删除 $deletedCount 个文件"
             }
